@@ -17,7 +17,7 @@ class FormToTelegramPlugin extends AbstractPlugin
     const DESCRIPTION = 'Plugin duplicates form messages as text in telegram bot';
     const AUTHOR = 'Aleksey Ilyin';
     const AUTHOR_SITE = 'https://getwebspace.org';
-    const VERSION = '1.1.0';
+    const VERSION = '2.1.0';
 
     const DEFAULT_API_URL = 'https://telegram-api.u4et.ru/bot';
 

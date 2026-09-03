@@ -17,7 +17,9 @@ class FormToTelegramPlugin extends AbstractPlugin
     const DESCRIPTION = 'Plugin duplicates form messages as text in telegram bot';
     const AUTHOR = 'Aleksey Ilyin';
     const AUTHOR_SITE = 'https://getwebspace.org';
-    const VERSION = '2.0.0';
+    const VERSION = '1.1.0';
+
+    const DEFAULT_API_URL = 'https://telegram-api.u4et.ru/bot';
 
     public function __construct(ContainerInterface $container)
     {
@@ -30,6 +32,16 @@ class FormToTelegramPlugin extends AbstractPlugin
             'description' => 'The key can be obtained from <a href="https://t.me/BotFather" target="_blank">@BotFather</a> after creating a new bot',
             'type' => 'text',
             'name' => 'token',
+        ]);
+        $this->addSettingsField([
+            'label' => 'API URL',
+            'description' => 'Telegram Bot API base URL, the bot token is appended to it',
+            'type' => 'text',
+            'name' => 'api_url',
+            'args' => [
+                'value' => $this->parameter('Form2TelegramPlugin_api_url', self::DEFAULT_API_URL),
+                'placeholder' => self::DEFAULT_API_URL,
+            ],
         ]);
         $this->addSettingsField([
             'label' => 'Substitutions',
@@ -60,23 +72,25 @@ class FormToTelegramPlugin extends AbstractPlugin
         $replaces = $this->parameter('Form2TelegramPlugin_replaces', '');
 
         if ($order) {
+            /** @var \App\Domain\Models\CatalogOrder $order */
+            $user = $order->user_uuid
+                ? \App\Domain\Models\User::firstWhere(['uuid' => (string) $order->user_uuid])
+                : null;
+            $delivery = $order->delivery ?? [];
+
             $args = [
-                'name' => $order->user ? $order->user->name() : $order->delivery['client'],
-                'phone' => $order->user && $order->user->phone ? $order->user->phone : $order->phone,
-                'email' => $order->user && $order->user->email ? $order->user->email : $order->email,
-                'address' => $order->delivery['address'],
-                'comment' => $order->comment,
+                'name' => $user ? $user->name() : ($delivery['client'] ?? ''),
+                'phone' => $user && $user->phone ? (string) $user->phone : (string) $order->phone,
+                'email' => $user && $user->email ? (string) $user->email : (string) $order->email,
+                'address' => $delivery['address'] ?? '',
+                'comment' => (string) $order->comment,
                 'price' => $order->totalSum(),
             ];
 
             $body = '';
             foreach ($args as $key => $value) {
                 if ($key === 'recaptcha') continue;
-                if ($key === 'payment') continue;
-
-                $value = str_replace('_', ' ', (string) $value);
-
-                $body .= "*{$key}*: {$value}\n";
+                $body .= "**{$key}**: {$value}\n";
             }
 
             if ($replaces) {
@@ -84,15 +98,17 @@ class FormToTelegramPlugin extends AbstractPlugin
                     $buf = explode(':', $str);
 
                     if (!empty($buf) && $buf[0] && $buf[1]) {
-                        $body = str_replace('*' . $buf[0] . '*', '*' . trim($buf[1]) . '*', $body);
+                        $body = str_replace('**' . $buf[0] . '**', '**' . $buf[1] . '**', $body);
                     }
                 }
             }
 
-            $body .= "\n[CUP]({$homepage}cup/catalog/order/{$order->uuid}/edit)";
+            $body .= "\n" . $this->renderOrderProductsTable($order->products);
+
+            $body .= "\n[CUP]({$homepage}cup/catalog/order/{$order->uuid}/invoice)";
 
             foreach ($this->getChatIds() as $chatId) {
-                $this->sendChatMessage($chatId, $body);
+                $this->sendRichChatMessage($chatId, $body);
             }
         }
     }
@@ -108,9 +124,6 @@ class FormToTelegramPlugin extends AbstractPlugin
             $body = '';
             foreach ($data as $key => $value) {
                 if ($key === 'recaptcha') continue;
-
-                $value = str_replace('_', ' ', (string) $value);
-
                 $body .= "*{$key}*: {$value}\n";
             }
 
@@ -119,17 +132,52 @@ class FormToTelegramPlugin extends AbstractPlugin
                     $buf = explode(':', $str);
 
                     if (!empty($buf) && $buf[0] && $buf[1]) {
-                        $body = str_replace('*' . $buf[0] . '*', '*' . trim($buf[1]) . '*', $body);
+                        $body = str_replace('*' . $buf[0] . '*', '*' . $buf[1] . '*', $body);
                     }
                 }
             }
 
-            //$body .= "\n[CUP]({$homepage}cup/form/{$form->uuid}/view/{$formData->uuid})";
+            //$body .= "\n[CUP]({$homepage}cup/form/{$form->getUuid()}/view/{$formData->getUuid()})";
 
             foreach ($this->getChatIds() as $chatId) {
                 $this->sendChatMessage($chatId, $body);
             }
         }
+    }
+
+    /**
+     * @param \Illuminate\Support\Collection<\App\Domain\Models\CatalogProduct> $products
+     */
+    protected function renderOrderProductsTable($products): string
+    {
+        if (!$products || $products->isEmpty()) {
+            return '';
+        }
+
+        $table = "| Наименование | Колво | Цена | Всего |\n";
+        $table .= "|:--------|----:|------:|------:|\n";
+
+        foreach ($products as $product) {
+            /** @var \App\Domain\Models\CatalogProduct $product */
+            $table .= sprintf(
+                "| %s | %s | %s | %s |\n",
+                $this->escapeTableCell($product->title),
+                $this->escapeTableCell((string) $product->totalCount()),
+                $this->escapeTableCell(number_format($product->totalPrice(), 2, '.', '')),
+                $this->escapeTableCell(number_format($product->totalSum(), 2, '.', ''))
+            );
+        }
+
+        return $table;
+    }
+
+    protected function escapeTableCell($value): string
+    {
+        return str_replace(
+            ['\\', '|', '*', '_', '`', '[', ']', '~'],
+            ['\\\\', '\\|', '\\*', '\\_', '\\`', '\\[', '\\]', '\\~'],
+            (string) $value
+        );
     }
 
     protected function getChatIds()
@@ -157,15 +205,27 @@ class FormToTelegramPlugin extends AbstractPlugin
         ]);
     }
 
+    // uses Bot API 10.2 rich messages (sendRichMessage) so tables are rendered natively
+    protected function sendRichChatMessage($chatId, $markdown = '')
+    {
+        return $this->api('sendRichMessage', [
+            'chat_id' => $chatId,
+            'rich_message' => json_encode(['markdown' => $markdown], JSON_UNESCAPED_UNICODE),
+        ]);
+    }
+
     protected function api($endpoint, $params = [])
     {
         if (($token = $this->parameter('Form2TelegramPlugin_token', '')) !== '') {
-            $url = "https://api.telegram.org/bot{$token}/{$endpoint}?" . http_build_query($params);
+            $base = rtrim($this->parameter('Form2TelegramPlugin_api_url', self::DEFAULT_API_URL) ?: self::DEFAULT_API_URL, '/');
+            $url = "{$base}{$token}/{$endpoint}?" . http_build_query($params);
 
             $this->logger->info('TelegramBot: request', $params);
 
             $ch = curl_init();
             curl_setopt($ch, CURLOPT_URL, $url);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 10);
             curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);
             curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
             curl_setopt($ch, CURLOPT_FOLLOWLOCATION, 1);

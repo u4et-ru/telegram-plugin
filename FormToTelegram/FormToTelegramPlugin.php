@@ -17,7 +17,7 @@ class FormToTelegramPlugin extends AbstractPlugin
     const DESCRIPTION = 'Plugin duplicates form messages as text in telegram bot';
     const AUTHOR = 'Aleksey Ilyin';
     const AUTHOR_SITE = 'https://getwebspace.org';
-    const VERSION = '2.1.0';
+    const VERSION = '2.1.1';
 
     const DEFAULT_API_URL = 'https://telegram-api.u4et.ru/bot';
 
@@ -62,7 +62,8 @@ class FormToTelegramPlugin extends AbstractPlugin
 
         // subscribe events
         $this
-            ->subscribe('common:catalog:order:create', [$self, 'tg_send_order'])
+            // заказ с сайта и заказ через API (Telegram-бот, /api/v1/catalog/order, /api/tm/v1/reserve)
+            ->subscribe(['common:catalog:order:create', 'api:catalog:order:create'], [$self, 'tg_send_order'])
             ->subscribe('common:form:create', [$self, 'tg_send_form']);
     }
 

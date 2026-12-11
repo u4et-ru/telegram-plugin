@@ -16,7 +16,7 @@ class FormToTelegramPlugin extends AbstractPlugin
     const TITLE = 'Form to Telegram';
     const DESCRIPTION = 'Plugin duplicates form messages as text in telegram bot';
     const AUTHOR = 'Aleksey Ilyin';
-    const AUTHOR_SITE = 'https://getwebspace.org';
+    const AUTHOR_SITE = 'https://github.com/getwebspace';
     const VERSION = '2.1.1';
 
     const DEFAULT_API_URL = 'https://telegram-api.u4et.ru/bot';

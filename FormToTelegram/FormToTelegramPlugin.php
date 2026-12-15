@@ -17,7 +17,7 @@ class FormToTelegramPlugin extends AbstractPlugin
     const DESCRIPTION = 'Plugin duplicates form messages as text in telegram bot';
     const AUTHOR = 'Aleksey Ilyin';
     const AUTHOR_SITE = 'https://github.com/getwebspace';
-    const VERSION = '2.1.1';
+    const VERSION = '2.2.0';
 
     const DEFAULT_API_URL = 'https://telegram-api.u4et.ru/bot';
 
@@ -64,7 +64,9 @@ class FormToTelegramPlugin extends AbstractPlugin
         $this
             // заказ с сайта и заказ через API (Telegram-бот, /api/v1/catalog/order, /api/tm/v1/reserve)
             ->subscribe(['common:catalog:order:create', 'api:catalog:order:create'], [$self, 'tg_send_order'])
-            ->subscribe('common:form:create', [$self, 'tg_send_form']);
+            ->subscribe('common:form:create', [$self, 'tg_send_form'])
+            // новый отзыв в гостевой книге
+            ->subscribe('common:guestbook:create', [$self, 'tg_send_guestbook']);
     }
 
     public final function tg_send_order($order)
@@ -144,6 +146,32 @@ class FormToTelegramPlugin extends AbstractPlugin
                 $this->sendChatMessage($chatId, $body);
             }
         }
+    }
+
+    public final function tg_send_guestbook($entry)
+    {
+        if (!$entry) {
+            return;
+        }
+
+        /** @var \App\Domain\Models\GuestBook $entry */
+        $homepage = $this->parameter('common_homepage', '');
+
+        $body = "*Новый отзыв в гостевой книге*\n\n";
+        $body .= '*' . $this->escapeMarkdown('Имя') . '*: ' . $this->escapeMarkdown((string) $entry->name) . "\n";
+        $body .= '*E-Mail*: ' . $this->escapeMarkdown((string) $entry->email) . "\n\n";
+        $body .= $this->escapeMarkdown((string) $entry->message) . "\n\n";
+        $body .= "[Открыть в CUP]({$homepage}cup/guestbook/{$entry->uuid}/edit)";
+
+        foreach ($this->getChatIds() as $chatId) {
+            $this->sendChatMessage($chatId, $body);
+        }
+    }
+
+    // legacy Markdown of the Bot API: these characters open entities
+    protected function escapeMarkdown($value): string
+    {
+        return str_replace(['\\', '_', '*', '`', '['], ['\\\\', '\\_', '\\*', '\\`', '\\['], (string) $value);
     }
 
     /**

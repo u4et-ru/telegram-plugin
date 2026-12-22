@@ -17,7 +17,7 @@ class FormToTelegramPlugin extends AbstractPlugin
     const DESCRIPTION = 'Plugin duplicates form messages as text in telegram bot';
     const AUTHOR = 'Aleksey Ilyin';
     const AUTHOR_SITE = 'https://github.com/getwebspace';
-    const VERSION = '2.2.0';
+    const VERSION = '2.2.1';
 
     const DEFAULT_API_URL = 'https://telegram-api.u4et.ru/bot';
 
@@ -127,7 +127,10 @@ class FormToTelegramPlugin extends AbstractPlugin
             $body = '';
             foreach ($data as $key => $value) {
                 if ($key === 'recaptcha') continue;
-                $body .= "*{$key}*: {$value}\n";
+
+                // an unpaired "_" or "*" (common in e-mails) makes Telegram refuse the whole message
+                $value = is_array($value) ? implode(', ', $value) : $value;
+                $body .= "*{$key}*: {$this->escapeMarkdown((string) $value)}\n";
             }
 
             if ($replaces) {
@@ -135,7 +138,7 @@ class FormToTelegramPlugin extends AbstractPlugin
                     $buf = explode(':', $str);
 
                     if (!empty($buf) && $buf[0] && $buf[1]) {
-                        $body = str_replace('*' . $buf[0] . '*', '*' . $buf[1] . '*', $body);
+                        $body = str_replace('*' . $buf[0] . '*', '*' . trim($buf[1]) . '*', $body);
                     }
                 }
             }
